@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Added online receipts: `client.receipts` (sync and async) with `create`, `get`,
+  `get_by_external_id`, `mark_invoice_paid` and `cancel_invoice`, using a separate lazily
+  minted `receipts` token.
+- `Idempotency-Key` is generated (UUID v4) when `idempotency_key` is not given.
+- Domain refusals are typed `ReceiptResultError` subclasses (for example
+  `RecipientNotFoundError`, `InvoiceClosedError`) with the wire `result` and the receipt.
+- `APIError.body` keeps the raw response body of non-2xx answers.
+
 ## [0.4.0] — 2026-10-29
 
 - Added Mini Apps merchant payments: create, read, lookup by merchant reference,

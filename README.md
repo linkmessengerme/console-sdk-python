@@ -232,6 +232,49 @@ The complete [own-backend example](https://github.com/linkmessengerme/console-sd
 shows the same flow in Node, including Swift/Kotlin integration, one-use challenge,
 own access/refresh tokens, rotation, refresh reuse revocation and logout.
 
+## Online receipts
+
+Use `client.receipts` (sync) or `await client.receipts...` on `AsyncConsoleClient`; it lazily
+requests **only `scope=receipts`** with its own token cache.
+
+```python
+from link_console_sdk import receipts
+
+try:
+    ref = client.receipts.create(
+        receipts.CreateReceiptRequest(
+            external_id="order-1",
+            kind=receipts.ReceiptKind.SALE,
+            phone="+99365000000",  # or miniapp_subject=receipts.MiniappSubject(app_id, sub)
+            lines=[receipts.ReceiptLineInput(name="Tea", qty=2, unit_price=500, amount=1000)],
+        ),
+        idempotency_key="receipt-order-1",
+    )
+except receipts.RecipientNotFoundError:
+    ...  # the recipient is not a Link user
+```
+
+`get(receipt_id)` and `get_by_external_id(external_id)` return a `receipts.Receipt` including
+`delivery_status` and `delivery_error` (for example `PRICE_NOT_SET`). `mark_invoice_paid` and
+`cancel_invoice` take exactly one of `receipt_id` or `external_id`. Amounts are Python `int`
+minor units (decimal strings on the wire). Responses never contain the recipient phone.
+
+`create`, `mark_invoice_paid` and `cancel_invoice` always send an `Idempotency-Key` (UUID v4
+unless you pass `idempotency_key`; 1-128 letters, digits, `_`, `-`, `:`). The server stores the
+key for `create` for 24 hours (same key and body returns the stored result; a different body, or
+the same `external_id` under another key, is `IdempotencyConflictError`); mark-paid and cancel
+are idempotent by state, so repeating them is safe. Persist the key with your order and reuse it
+after a timeout.
+
+Refusals extend `ReceiptResultError` (an `APIError` with `result`, `code`, `status_code` and the
+`receipt` when attached): `IdempotencyConflictError`, `RecipientNotFoundError`,
+`RecipientLimitError`, `MerchantNotEnabledError`, `PhoneSendNotAllowedError`,
+`MiniappNotInProjectError`, `InvalidTotalsError`, `RefNotFoundError`, `RefundExceedsTotalError`,
+`SenderNotReadyError` (create) and `ReceiptNotFoundError`, `NotInvoiceError`,
+`InvoiceClosedError` (mark-paid, cancel). Transient 429/503 answers are retried with the same
+key; auth and transport errors use the usual SDK error classes. See
+[examples/receipts_test.py](examples/receipts_test.py).
+
 ## Mini Apps merchant payments
 
 Both `ConsoleClient` and `AsyncConsoleClient` expose `client.payments`. Import typed

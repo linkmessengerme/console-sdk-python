@@ -62,6 +62,7 @@ class APIError(LinkError):
         code: str | None = None,
         details: Mapping[str, Any] | None = None,
         request_id: str | None = None,
+        body: str | None = None,
     ) -> None:
         super().__init__(_format_api_message(status_code, code, message))
         self.status_code = status_code
@@ -70,6 +71,8 @@ class APIError(LinkError):
         self.details: dict[str, Any] | None = dict(details) if details is not None else None
         #: X-Request-Id response header, or the ProtoJSON error's request_id.
         self.request_id = request_id
+        #: Raw response body (at most 1 MiB), for refusals that carry a ``result`` code.
+        self.body = body
 
 
 class AuthenticationError(APIError):
@@ -144,6 +147,7 @@ def decode_api_error(
         "message": message,
         "details": details,
         "request_id": request_id,
+        "body": body_text or None,
     }
     if code in (
         CODE_INVALID_TOKEN, CODE_INSUFFICIENT_SCOPE,
