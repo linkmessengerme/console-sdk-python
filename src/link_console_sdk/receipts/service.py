@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, TypeVar
 
-from .._internal.idempotency import is_valid_idempotency_key, new_idempotency_key
+from .._internal.idempotency import is_valid_idempotency_key
 from .._internal.transport import AsyncHttpTransport, HttpTransport
 from ..errors import APIError, InvalidResponseError, ValidationError
 from .errors import ERROR_CLASSES, ReceiptResultError
@@ -118,9 +119,28 @@ def _cancel_body(req: CancelInvoiceRequest) -> dict[str, Any]:
     return body
 
 
-def _resolve_key(key: str | None) -> str:
+def external_id_key(external_id: str) -> str:
+    """The Idempotency-Key ``create`` derives from an external id when no key is given:
+    ``ext-`` + the first 40 lowercase hex characters of SHA-256 of the UTF-8 external id."""
+    return "ext-" + hashlib.sha256(external_id.encode("utf-8")).hexdigest()[:40]
+
+
+def _create_default_key(req: CreateReceiptRequest) -> str | None:
+    return external_id_key(req.external_id) if req.external_id else None
+
+
+def _invoice_default_key(prefix: str, receipt_id: str, external_id: str) -> str:
+    return f"{prefix}-{receipt_id}" if receipt_id else f"{prefix}-{external_id_key(external_id)}"
+
+
+def _resolve_key(key: str | None, default: str | None) -> str:
     if key is None:
-        return new_idempotency_key()
+        if default is None:
+            raise ValidationError(
+                "receipts.create needs an idempotency key or an external_id: pass "
+                "idempotency_key=... or set external_id (the key is then derived from it)"
+            )
+        return default
     trimmed = key.strip()
     if not trimmed or len(trimmed) > _MAX_KEY_LEN or not is_valid_idempotency_key(trimmed):
         raise ValidationError(
@@ -168,6 +188,18 @@ def _float(value: Any) -> float:
     return float(value)
 
 
+def _kind(value: Any) -> ReceiptKind | str:
+    """Known kinds become :class:`ReceiptKind`; a value this SDK does not know yet is kept
+    as the raw string instead of failing a request that already succeeded."""
+    if value is None:
+        return ReceiptKind.UNSPECIFIED
+    raw = _str(value)
+    try:
+        return ReceiptKind(raw)
+    except ValueError:
+        return raw
+
+
 def _ref(o: dict[str, Any]) -> ReceiptRef:
     rid = _str(o["id"])
     if not rid:
@@ -175,7 +207,7 @@ def _ref(o: dict[str, Any]) -> ReceiptRef:
     return ReceiptRef(
         id=rid,
         number=_str(o.get("number"), ""),
-        kind=ReceiptKind(o.get("kind", "RECEIPT_KIND_UNSPECIFIED")),
+        kind=_kind(o.get("kind")),
         state=_str(o.get("state"), ""),
         revision=_int(o.get("revision")),
         delivery_status=_str(o.get("delivery_status"), ""),
@@ -203,7 +235,7 @@ def _receipt(wire: dict[str, Any]) -> Receipt:
         id=rid,
         external_id=_str(o.get("external_id"), ""),
         number=_str(o.get("number"), ""),
-        kind=ReceiptKind(o.get("kind", "RECEIPT_KIND_UNSPECIFIED")),
+        kind=_kind(o.get("kind")),
         state=_str(o.get("state"), ""),
         revision=_int(o.get("revision")),
         delivery_status=_str(o.get("delivery_status"), ""),
@@ -269,8 +301,10 @@ class ReceiptsService:
     def __init__(self, transport: HttpTransport) -> None:
         self._transport = transport
 
-    def _write(self, path: str, body: dict[str, Any], key: str | None) -> ReceiptRef:
-        resolved = _resolve_key(key)
+    def _write(
+        self, path: str, body: dict[str, Any], key: str | None, default: str | None
+    ) -> ReceiptRef:
+        resolved = _resolve_key(key, default)
         try:
             wire = self._transport.do_json("POST", path, body, idempotency_key=resolved)
         except APIError as err:
@@ -282,20 +316,38 @@ class ReceiptsService:
     ) -> ReceiptRef:
         """Issue a receipt. The same key and body returns the stored result (24 h).
 
-        The key is generated (UUID v4) when omitted; persist and reuse it to retry safely."""
-        return self._write(_BASE, _create_body(request), idempotency_key)
+        Without ``idempotency_key`` the key is derived from ``request.external_id`` (see
+        :func:`external_id_key`); with neither a :class:`ValidationError` is raised before any
+        request, so a retry can never create a duplicate receipt."""
+        return self._write(
+            _BASE, _create_body(request), idempotency_key, _create_default_key(request)
+        )
 
     def mark_invoice_paid(
         self, request: MarkInvoicePaidRequest, *, idempotency_key: str | None = None
     ) -> ReceiptRef:
-        """Mark an invoice paid. Idempotent by state on the server."""
-        return self._write(f"{_BASE}/invoices/mark-paid", _mark_paid_body(request), idempotency_key)
+        """Mark an invoice paid. Idempotent by state on the server.
+
+        Without ``idempotency_key`` the key is ``paid-<receipt_id>``."""
+        return self._write(
+            f"{_BASE}/invoices/mark-paid",
+            _mark_paid_body(request),
+            idempotency_key,
+            _invoice_default_key("paid", request.receipt_id, request.external_id),
+        )
 
     def cancel_invoice(
         self, request: CancelInvoiceRequest, *, idempotency_key: str | None = None
     ) -> ReceiptRef:
-        """Cancel an invoice. Idempotent by state on the server."""
-        return self._write(f"{_BASE}/invoices/cancel", _cancel_body(request), idempotency_key)
+        """Cancel an invoice. Idempotent by state on the server.
+
+        Without ``idempotency_key`` the key is ``cancel-<receipt_id>``."""
+        return self._write(
+            f"{_BASE}/invoices/cancel",
+            _cancel_body(request),
+            idempotency_key,
+            _invoice_default_key("cancel", request.receipt_id, request.external_id),
+        )
 
     def get(self, receipt_id: str) -> Receipt:
         """Read a receipt by id. An unknown id is an :class:`APIError` with HTTP 404."""
@@ -322,8 +374,10 @@ class AsyncReceiptsService:
     def __init__(self, transport: AsyncHttpTransport) -> None:
         self._transport = transport
 
-    async def _write(self, path: str, body: dict[str, Any], key: str | None) -> ReceiptRef:
-        resolved = _resolve_key(key)
+    async def _write(
+        self, path: str, body: dict[str, Any], key: str | None, default: str | None
+    ) -> ReceiptRef:
+        resolved = _resolve_key(key, default)
         try:
             wire = await self._transport.do_json("POST", path, body, idempotency_key=resolved)
         except APIError as err:
@@ -333,22 +387,34 @@ class AsyncReceiptsService:
     async def create(
         self, request: CreateReceiptRequest, *, idempotency_key: str | None = None
     ) -> ReceiptRef:
-        """Issue a receipt. The same key and body returns the stored result (24 h)."""
-        return await self._write(_BASE, _create_body(request), idempotency_key)
+        """Issue a receipt. The same key and body returns the stored result (24 h).
+
+        The key rules are those of :meth:`ReceiptsService.create`."""
+        return await self._write(
+            _BASE, _create_body(request), idempotency_key, _create_default_key(request)
+        )
 
     async def mark_invoice_paid(
         self, request: MarkInvoicePaidRequest, *, idempotency_key: str | None = None
     ) -> ReceiptRef:
         """Mark an invoice paid. Idempotent by state on the server."""
         return await self._write(
-            f"{_BASE}/invoices/mark-paid", _mark_paid_body(request), idempotency_key
+            f"{_BASE}/invoices/mark-paid",
+            _mark_paid_body(request),
+            idempotency_key,
+            _invoice_default_key("paid", request.receipt_id, request.external_id),
         )
 
     async def cancel_invoice(
         self, request: CancelInvoiceRequest, *, idempotency_key: str | None = None
     ) -> ReceiptRef:
         """Cancel an invoice. Idempotent by state on the server."""
-        return await self._write(f"{_BASE}/invoices/cancel", _cancel_body(request), idempotency_key)
+        return await self._write(
+            f"{_BASE}/invoices/cancel",
+            _cancel_body(request),
+            idempotency_key,
+            _invoice_default_key("cancel", request.receipt_id, request.external_id),
+        )
 
     async def get(self, receipt_id: str) -> Receipt:
         """Read a receipt by id. An unknown id is an :class:`APIError` with HTTP 404."""

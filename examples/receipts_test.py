@@ -24,7 +24,8 @@ if key.get("environment") != "test":
 order_id = required("LINK_ORDER_ID")
 with ConsoleClient.from_credentials_json(key) as client:
     try:
-        # Reuse the same idempotency_key and an identical request after a timeout.
+        # Without idempotency_key the key is derived from external_id, so repeating the same
+        # call after a timeout never creates a second receipt.
         ref = client.receipts.create(
             receipts.CreateReceiptRequest(
                 external_id=order_id,

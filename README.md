@@ -259,8 +259,13 @@ except receipts.RecipientNotFoundError:
 `cancel_invoice` take exactly one of `receipt_id` or `external_id`. Amounts are Python `int`
 minor units (decimal strings on the wire). Responses never contain the recipient phone.
 
-`create`, `mark_invoice_paid` and `cancel_invoice` always send an `Idempotency-Key` (UUID v4
-unless you pass `idempotency_key`; 1-128 letters, digits, `_`, `-`, `:`). The server stores the
+`create`, `mark_invoice_paid` and `cancel_invoice` always send an `Idempotency-Key` (1-128
+letters, digits, `_`, `-`, `:`). A random key would silently issue a duplicate receipt on a retry,
+so `create` requires either `idempotency_key` or `external_id`; with only `external_id` the key is
+derived: `ext-` + the first 40 hex characters of SHA-256(`external_id`)
+(`receipts.external_id_key()`). With neither it raises `ValidationError` before any request.
+`mark_invoice_paid` and `cancel_invoice` default to `paid-<receipt_id>` / `cancel-<receipt_id>`.
+A `kind` this SDK version does not know is returned as the raw string, never an error. The server stores the
 key for `create` for 24 hours (same key and body returns the stored result; a different body, or
 the same `external_id` under another key, is `IdempotencyConflictError`); mark-paid and cancel
 are idempotent by state, so repeating them is safe. Persist the key with your order and reuse it

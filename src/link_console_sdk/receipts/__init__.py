@@ -16,7 +16,7 @@ from .errors import (
     RefundExceedsTotalError,
     SenderNotReadyError,
 )
-from .service import AsyncReceiptsService, ReceiptsService
+from .service import AsyncReceiptsService, ReceiptsService, external_id_key
 from .types import (
     CancelInvoiceRequest,
     CreateReceiptRequest,
@@ -33,6 +33,7 @@ from .types import (
 
 __all__ = [
     "ReceiptsService",
+    "external_id_key",
     "AsyncReceiptsService",
     "ReceiptKind",
     "PaymentMethod",

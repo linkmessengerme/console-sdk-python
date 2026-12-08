@@ -102,11 +102,12 @@ class CancelInvoiceRequest:
 
 @dataclass(frozen=True, slots=True)
 class ReceiptRef:
-    """Short view returned by the write routes."""
+    """Short view returned by the write routes. ``kind`` is a :class:`ReceiptKind`, or the raw
+    wire string when the server sends a kind this SDK version does not know."""
 
     id: str
     number: str
-    kind: ReceiptKind
+    kind: ReceiptKind | str
     #: paid | awaiting | cancelled | expired | declined | refunded
     state: str
     revision: int
@@ -119,12 +120,13 @@ class ReceiptRef:
 
 @dataclass(frozen=True, slots=True)
 class Receipt:
-    """The merchant's read view of a receipt."""
+    """The merchant's read view of a receipt. ``kind`` is a :class:`ReceiptKind`, or the raw
+    wire string when the server sends a kind this SDK version does not know."""
 
     id: str
     external_id: str
     number: str
-    kind: ReceiptKind
+    kind: ReceiptKind | str
     state: str
     revision: int
     delivery_status: str

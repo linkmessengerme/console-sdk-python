@@ -9,7 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added online receipts: `client.receipts` (sync and async) with `create`, `get`,
   `get_by_external_id`, `mark_invoice_paid` and `cancel_invoice`, using a separate lazily
   minted `receipts` token.
-- `Idempotency-Key` is generated (UUID v4) when `idempotency_key` is not given.
+- `create` needs an `idempotency_key` or an `external_id`; with only `external_id` the key is
+  `ext-` + first 40 hex of SHA-256(external id) (`receipts.external_id_key`), so a retry never
+  creates a duplicate receipt. Neither given is a local `ValidationError`. Mark-paid and cancel
+  default to `paid-<id>` / `cancel-<id>`.
+- An unknown `kind` in a successful response is kept as the raw string instead of raising.
 - Domain refusals are typed `ReceiptResultError` subclasses (for example
   `RecipientNotFoundError`, `InvoiceClosedError`) with the wire `result` and the receipt.
 - `APIError.body` keeps the raw response body of non-2xx answers.

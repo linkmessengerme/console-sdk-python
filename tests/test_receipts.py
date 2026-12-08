@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+from dataclasses import replace
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -29,8 +30,6 @@ REF = {
     "verify_url": "https://verify.example/r/abc",
     "issued_at": "2026-12-01T10:00:00Z",
 }
-UUID4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-
 
 def sale() -> receipts.CreateReceiptRequest:
     return receipts.CreateReceiptRequest(
@@ -99,7 +98,8 @@ async def test_create_sends_idempotency_key_and_scope(key_file: str, asynchronou
         req = requests[0]
         assert req.method == "POST" and req.url.path == "/sdk/v1/receipts"
         assert req.headers["authorization"] == "Bearer rcpt-token"
-        assert UUID4.match(req.headers["idempotency-key"])
+        assert req.headers["idempotency-key"] == receipts.external_id_key("order-1")
+        assert re.fullmatch(r"ext-[0-9a-f]{40}", req.headers["idempotency-key"])
         assert json.loads(req.content) == {
             "external_id": "order-1",
             "kind": "RECEIPT_KIND_SALE",
@@ -126,6 +126,72 @@ async def test_create_passes_caller_idempotency_key(key_file: str, asynchronous:
             with pytest.raises(ValidationError):
                 await call(client, "create", sale(), idempotency_key=bad)
         assert len(requests) == 1
+    finally:
+        await close(http, asynchronous)
+
+
+def test_external_id_key_shared_vector() -> None:
+    # Shared across all Console SDKs.
+    assert receipts.external_id_key("order-42") == "ext-3bf8b157c4238eefe5ae4a66eca81c6b887d4dce"
+
+
+@MODES
+async def test_create_without_key_or_external_id_is_refused_locally(
+    key_file: str, asynchronous: bool
+) -> None:
+    client, _, requests, http = setup(
+        key_file, asynchronous, 200, {"result": "CREATE_RECEIPT_RESULT_CODE_OK", "receipt": REF}
+    )
+    try:
+        request = replace(sale(), external_id="")
+        with pytest.raises(ValidationError) as info:
+            await call(client, "create", request)
+        assert "idempotency_key" in str(info.value) and "external_id" in str(info.value)
+        assert requests == []
+        await call(client, "create", request, idempotency_key="k-1")
+        assert requests[0].headers["idempotency-key"] == "k-1"
+    finally:
+        await close(http, asynchronous)
+
+
+@MODES
+async def test_mark_paid_and_cancel_use_deterministic_keys(
+    key_file: str, asynchronous: bool
+) -> None:
+    client, _, requests, http = setup(
+        key_file, asynchronous, 200, {"result": "MARK_INVOICE_PAID_RESULT_CODE_OK", "receipt": REF}
+    )
+    try:
+        await call(
+            client, "mark_invoice_paid", receipts.MarkInvoicePaidRequest(receipt_id=RECEIPT_ID)
+        )
+        assert requests[0].headers["idempotency-key"] == f"paid-{RECEIPT_ID}"
+        await call(client, "cancel_invoice", receipts.CancelInvoiceRequest(receipt_id=RECEIPT_ID))
+        assert requests[1].headers["idempotency-key"] == f"cancel-{RECEIPT_ID}"
+        await call(
+            client,
+            "cancel_invoice",
+            receipts.CancelInvoiceRequest(receipt_id=RECEIPT_ID),
+            idempotency_key="mine",
+        )
+        assert requests[2].headers["idempotency-key"] == "mine"
+    finally:
+        await close(http, asynchronous)
+
+
+@MODES
+async def test_unknown_kind_in_success_response_is_kept_not_raised(
+    key_file: str, asynchronous: bool
+) -> None:
+    body = {
+        "result": "CREATE_RECEIPT_RESULT_CODE_OK",
+        "receipt": {**REF, "kind": "RECEIPT_KIND_FUTURE"},
+    }
+    client, _, _, http = setup(key_file, asynchronous, 200, body)
+    try:
+        ref = await call(client, "create", sale())
+        assert ref.kind == "RECEIPT_KIND_FUTURE"
+        assert ref.id == RECEIPT_ID
     finally:
         await close(http, asynchronous)
 
