@@ -155,6 +155,37 @@ async def test_create_without_key_or_external_id_is_refused_locally(
 
 
 @MODES
+async def test_blank_idempotency_key_counts_as_not_given(
+    key_file: str, asynchronous: bool
+) -> None:
+    client, _, requests, http = setup(
+        key_file, asynchronous, 200, {"result": "CREATE_RECEIPT_RESULT_CODE_OK", "receipt": REF}
+    )
+    try:
+        await call(
+            client, "create", replace(sale(), external_id="order-42"), idempotency_key="   "
+        )
+        assert requests[0].headers["idempotency-key"] == (
+            "ext-3bf8b157c4238eefe5ae4a66eca81c6b887d4dce"
+        )
+        with pytest.raises(ValidationError) as info:
+            await call(client, "create", replace(sale(), external_id=""), idempotency_key="")
+        assert "external_id" in str(info.value)
+        await call(
+            client,
+            "cancel_invoice",
+            receipts.CancelInvoiceRequest(receipt_id=RECEIPT_ID),
+            idempotency_key=" ",
+        )
+        assert requests[1].headers["idempotency-key"] == f"cancel-{RECEIPT_ID}"
+        assert len(requests) == 2
+        with pytest.raises(ValidationError):
+            await call(client, "create", replace(sale(), external_id="a\ud800"))
+    finally:
+        await close(http, asynchronous)
+
+
+@MODES
 async def test_mark_paid_and_cancel_use_deterministic_keys(
     key_file: str, asynchronous: bool
 ) -> None:

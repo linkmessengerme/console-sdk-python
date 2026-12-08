@@ -122,7 +122,11 @@ def _cancel_body(req: CancelInvoiceRequest) -> dict[str, Any]:
 def external_id_key(external_id: str) -> str:
     """The Idempotency-Key ``create`` derives from an external id when no key is given:
     ``ext-`` + the first 40 lowercase hex characters of SHA-256 of the UTF-8 external id."""
-    return "ext-" + hashlib.sha256(external_id.encode("utf-8")).hexdigest()[:40]
+    try:
+        data = external_id.encode("utf-8")
+    except UnicodeEncodeError as err:
+        raise ValidationError("external_id must be valid UTF-8 text") from err
+    return "ext-" + hashlib.sha256(data).hexdigest()[:40]
 
 
 def _create_default_key(req: CreateReceiptRequest) -> str | None:
@@ -134,15 +138,16 @@ def _invoice_default_key(prefix: str, receipt_id: str, external_id: str) -> str:
 
 
 def _resolve_key(key: str | None, default: str | None) -> str:
-    if key is None:
+    key = key.strip() if key else None
+    if not key:
         if default is None:
             raise ValidationError(
                 "receipts.create needs an idempotency key or an external_id: pass "
                 "idempotency_key=... or set external_id (the key is then derived from it)"
             )
         return default
-    trimmed = key.strip()
-    if not trimmed or len(trimmed) > _MAX_KEY_LEN or not is_valid_idempotency_key(trimmed):
+    trimmed = key
+    if len(trimmed) > _MAX_KEY_LEN or not is_valid_idempotency_key(trimmed):
         raise ValidationError(
             "idempotency_key must be 1-128 characters of letters, digits, '_', '-' or ':'"
         )
