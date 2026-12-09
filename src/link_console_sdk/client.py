@@ -18,11 +18,13 @@ from .errors import ConfigError
 from .options import DEFAULT_TIMEOUT, RetryConfig, resolve_retry, resolve_user_agent
 from .otp.service import AsyncOtpService, OtpService
 from .payments.service import AsyncPaymentsService, PaymentsService
+from .receipts.service import AsyncReceiptsService, ReceiptsService
 from .userinfo import AsyncLoginService, AsyncMiniAppsService, LoginService, MiniAppsService
 
 # Each service has its own scope and token cache. UserInfo uses user tokens.
 _SCOPE_OTP = "otp"
 _SCOPE_PAYMENTS = "payments"
+_SCOPE_RECEIPTS = "receipts"
 
 
 def _normalize_base_url(url: str | None) -> str | None:
@@ -127,6 +129,7 @@ class ConsoleClient:
 
         self.otp = OtpService(build_transport(_SCOPE_OTP))
         self.payments = PaymentsService(build_transport(_SCOPE_PAYMENTS))
+        self.receipts = ReceiptsService(build_transport(_SCOPE_RECEIPTS))
         users = UserInfoTransport(
             self._http, UserInfoConfig(creds.api_base_url, user_agent, timeout)
         )
@@ -217,6 +220,7 @@ class AsyncConsoleClient:
 
         self.otp = AsyncOtpService(build_transport(_SCOPE_OTP))
         self.payments = AsyncPaymentsService(build_transport(_SCOPE_PAYMENTS))
+        self.receipts = AsyncReceiptsService(build_transport(_SCOPE_RECEIPTS))
         users = AsyncUserInfoTransport(
             self._http, UserInfoConfig(creds.api_base_url, user_agent, timeout)
         )
