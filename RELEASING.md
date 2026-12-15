@@ -20,12 +20,21 @@ python -m twine check dist/*
 4. Commit the reviewed changes on a release branch and publish them to `main`.
    The release workflow reruns checks, creates an annotated version tag and a
    GitHub release. Existing tags are never moved.
-5. Upload the reviewed wheel and sdist with `python -m twine upload dist/*`.
-   Use the Link Messenger PyPI account's project-scoped token, supplied through
-   `TWINE_USERNAME=__token__` and `TWINE_PASSWORD` in the publishing process.
-   Do not put credentials in source, shell history or repository files.
+5. Approve the `pypi` job of the release workflow. It uploads the wheel and
+   sdist built and checked in the same run with PyPI Trusted Publishing (OIDC,
+   no token) and skips a version that is already on PyPI. One-time setup: on
+   PyPI, add a trusted publisher for `link-console-sdk` (owner
+   `linkmessengerme`, repository `console-sdk-python`, workflow `publish.yml`,
+   environment `pypi`), and in the repository settings give the `pypi`
+   environment a required reviewer.
+
+   Manual fallback: upload the reviewed files with `python -m twine upload
+   dist/*`, using the Link Messenger PyPI account's project-scoped token through
+   `TWINE_USERNAME=__token__` and `TWINE_PASSWORD`. Never put credentials in
+   source, shell history or repository files.
 6. Verify both registry files and install the release from PyPI in a clean venv.
 
-The workflow retains the built distributions as an artifact. PyPI upload is
-separate until a matching Trusted Publisher is configured on PyPI; the previous
-OIDC upload failed with `invalid-publisher`. Never overwrite an existing version.
+The workflow retains the built distributions as an artifact and uploads exactly
+those files. An earlier OIDC upload failed with `invalid-publisher` because the
+trusted publisher was not configured on PyPI yet; configure it before the first
+release that relies on this job. Never overwrite an existing version.
