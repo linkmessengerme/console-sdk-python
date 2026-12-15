@@ -30,7 +30,7 @@ def test_validate_code_ok(code: str) -> None:
     assert validate_code(code) == code
 
 
-@pytest.mark.parametrize("code", ["", "123", "12345678901", "12 34", "code!", "абвг"])
+@pytest.mark.parametrize("code", ["", "123", "12345678901", "12 34", "code!", "αβγδ"])
 def test_validate_code_invalid(code: str) -> None:
     with pytest.raises(ValidationError):
         validate_code(code)
