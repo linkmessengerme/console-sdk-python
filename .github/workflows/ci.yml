@@ -27,6 +27,8 @@ jobs:
       - run: python -m pytest -q
       - run: python -m ruff check .
       - run: python -m mypy src
+      - name: Type-check examples
+        run: for f in examples/*/*.py; do python -m mypy --strict "$f"; done
   content-policy:
     runs-on: ubuntu-latest
     steps:
