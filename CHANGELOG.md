@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-12-18
+
+- Added online receipts: `client.receipts` (sync and async) with `create`, `get`,
+  `get_by_external_id`, `mark_invoice_paid` and `cancel_invoice`, using a separate lazily
+  minted `receipts` token.
+- `create` needs an `idempotency_key` or an `external_id`; with only `external_id` the key is
+  `ext-` + first 40 hex of SHA-256(external id) (`receipts.external_id_key`), so a retry never
+  creates a duplicate receipt. Neither given is a local `ValidationError`. Mark-paid and cancel
+  default to `paid-<id>` / `cancel-<id>`.
+- An unknown `kind` in a successful response is kept as the raw string instead of raising.
+- Domain refusals are typed `ReceiptResultError` subclasses (for example
+  `RecipientNotFoundError`, `InvoiceClosedError`) with the wire `result` and the receipt.
+- `APIError.body` keeps the raw response body of non-2xx answers.
+- Receipts are in beta: they work once Link enables them for your project.
+- `create` requires `currency` (ISO 4217, upper case) and `locale` (BCP 47, for example `en-US`)
+  and raises `ValidationError` without them, before any request.
+- A business refusal (a response with a `result` code) is final and is no longer retried, even
+  with HTTP 429 or 503; gateway errors without a result code are still retried with the same key.
+- Examples `receipts-create-sale`, `receipts-refund` and `receipts-invoice`.
+
 ## [0.4.0] — 2026-10-29
 
 - Added Mini Apps merchant payments: create, read, lookup by merchant reference,

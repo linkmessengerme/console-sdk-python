@@ -16,7 +16,7 @@ An async client (:class:`AsyncConsoleClient`) exposes the same API with
 
 from __future__ import annotations
 
-from . import payments
+from . import payments, receipts
 from ._internal.idempotency import new_idempotency_key
 from ._version import VERSION
 from .client import AsyncConsoleClient, ConsoleClient
@@ -43,6 +43,7 @@ from .login import AsyncLoginClient, IDTokenClaims, IDTokenError, LoginClient, L
 from .options import DEFAULT_RETRY, DEFAULT_TIMEOUT, RetryConfig
 from .otp import AsyncOtpService, Locale, OtpService, SendResponse
 from .payments import AsyncPaymentsService, PaymentsService
+from .receipts import AsyncReceiptsService, ReceiptsService
 from .userinfo import (
     AsyncLoginService,
     AsyncMiniAppsService,
@@ -79,6 +80,10 @@ __all__ = [
     "payments",
     "PaymentsService",
     "AsyncPaymentsService",
+    # Online receipts
+    "receipts",
+    "ReceiptsService",
+    "AsyncReceiptsService",
     # OTP
     "OtpService",
     "AsyncOtpService",

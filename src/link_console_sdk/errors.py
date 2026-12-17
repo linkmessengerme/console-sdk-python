@@ -62,6 +62,7 @@ class APIError(LinkError):
         code: str | None = None,
         details: Mapping[str, Any] | None = None,
         request_id: str | None = None,
+        body: str | None = None,
     ) -> None:
         super().__init__(_format_api_message(status_code, code, message))
         self.status_code = status_code
@@ -70,6 +71,8 @@ class APIError(LinkError):
         self.details: dict[str, Any] | None = dict(details) if details is not None else None
         #: X-Request-Id response header, or the ProtoJSON error's request_id.
         self.request_id = request_id
+        #: Raw response body (at most 1 MiB), for refusals that carry a ``result`` code.
+        self.body = body
 
 
 class AuthenticationError(APIError):
@@ -144,6 +147,7 @@ def decode_api_error(
         "message": message,
         "details": details,
         "request_id": request_id,
+        "body": body_text or None,
     }
     if code in (
         CODE_INVALID_TOKEN, CODE_INSUFFICIENT_SCOPE,
@@ -157,11 +161,28 @@ def decode_api_error(
     return APIError(**init)
 
 
+def _is_domain_result(err: APIError) -> bool:
+    """A business refusal: a body with a ``result`` code and no error code.
+
+    The same request gets the same answer (for example a receipt recipient
+    limit), so such a refusal is final and never retried.
+    """
+    if err.code or not err.body:
+        return False
+    try:
+        wire = json.loads(err.body)
+    except ValueError:
+        return False
+    return isinstance(wire, dict) and isinstance(wire.get("result"), str) and wire["result"] != ""
+
+
 def is_retryable(err: Exception) -> bool:
     """Whether a failed attempt may be safely retried (idempotent requests only)."""
     if isinstance(err, ConnectionError):
         return True
     if isinstance(err, APIError):
+        if _is_domain_result(err):
+            return False
         if err.status_code in (408, 429, 500, 502, 503, 504):
             return True
         if err.status_code == 409:
