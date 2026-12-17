@@ -231,6 +231,69 @@ The complete [own-backend example](https://github.com/linkmessengerme/console-sd
 shows the same flow in Node, including Swift/Kotlin integration, one-use challenge,
 own access/refresh tokens, rotation, refresh reuse revocation and logout.
 
+## Online receipts
+
+**Beta.** Receipts work once Link enables them for your project; until then every call is
+refused with `receipts.MerchantNotEnabledError`. Test credentials issue test receipts, which have no public check page.
+Sending by phone needs a separate permission (`receipts.PhoneSendNotAllowedError`); a receipt sent by phone waits in
+`awaiting_consent` until the buyer allows receipts from you. Delivery is asynchronous:
+the delivery status goes through `pending`, `awaiting_consent`, `queued`, `sent`, `delivered`,
+`read` or `failed`.
+
+Use `client.receipts` (sync) or `await client.receipts...` on `AsyncConsoleClient`; it lazily
+requests **only `scope=receipts`** with its own token cache.
+
+```python
+from link_console_sdk import receipts
+
+try:
+    ref = client.receipts.create(
+        receipts.CreateReceiptRequest(
+            external_id="order-42",
+            kind=receipts.ReceiptKind.SALE,
+            phone="+15555550100",  # or miniapp_subject=receipts.MiniappSubject(app_id, sub)
+            currency="USD",
+            locale="en-US",
+            lines=[receipts.ReceiptLineInput(name="Green tea", qty=2, unit_price=450, amount=900)],
+        )
+    )
+except receipts.RecipientNotFoundError:
+    ...  # the recipient is not a Link user
+```
+
+`get(receipt_id)` and `get_by_external_id(external_id)` return a `receipts.Receipt` including
+`delivery_status` and `delivery_error` (for example `PRICE_NOT_SET`). `mark_invoice_paid` and
+`cancel_invoice` take exactly one of `receipt_id` or `external_id`. Amounts are Python `int`
+minor units (decimal strings on the wire). `currency` (ISO 4217, upper case) and `locale` (a
+BCP 47 tag such as `en-US`) are required; without them `create` raises `ValidationError` before
+any request. Responses never contain the recipient phone.
+
+`create`, `mark_invoice_paid` and `cancel_invoice` always send an `Idempotency-Key` (1-128
+letters, digits, `_`, `-`, `:`). A random key would silently issue a duplicate receipt on a retry,
+so `create` requires either `idempotency_key` or `external_id`; with only `external_id` the key is
+derived: `ext-` + the first 40 hex characters of SHA-256(`external_id`)
+(`receipts.external_id_key()`). With neither it raises `ValidationError` before any request.
+`mark_invoice_paid` and `cancel_invoice` default to `paid-<receipt_id>` / `cancel-<receipt_id>`.
+A `kind` this SDK version does not know is returned as the raw string, never an error. The server stores the
+key for `create` for 24 hours (same key and body returns the stored result; a different body, or
+the same `external_id` under another key, is `IdempotencyConflictError`); mark-paid and cancel
+are idempotent by state, so repeating them is safe. Persist the key with your order and reuse it
+after a timeout.
+
+Refusals extend `ReceiptResultError` (an `APIError` with `result`, `code`, `status_code` and the
+`receipt` when attached): `IdempotencyConflictError`, `RecipientNotFoundError`,
+`RecipientLimitError`, `MerchantNotEnabledError`, `PhoneSendNotAllowedError`,
+`MiniappNotInProjectError`, `InvalidTotalsError`, `RefNotFoundError`, `RefundExceedsTotalError`,
+`SenderNotReadyError` (create) and `ReceiptNotFoundError`, `NotInvoiceError`,
+`InvoiceClosedError` (mark-paid, cancel). A refusal is final and is never retried, even with
+HTTP 429 or 503 (`RecipientLimitError`, `SenderNotReadyError`): try again later with the same
+key. Gateway errors without a result code (408, 429, 5xx) are retried with the same key. An
+`APIError` with HTTP 409 and no result code means the receipt cannot be changed any more (its
+refund limit is reached). Auth and transport errors use the usual SDK error classes. See
+[examples/receipts-create-sale](examples/receipts-create-sale/main.py),
+[examples/receipts-refund](examples/receipts-refund/main.py) and
+[examples/receipts-invoice](examples/receipts-invoice/main.py).
+
 ## Idempotency & retries
 
 Every OTP request carries an idempotency key (auto-generated unless you pass one).
