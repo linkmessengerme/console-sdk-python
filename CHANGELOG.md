@@ -23,6 +23,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A business refusal (a response with a `result` code) is final and is no longer retried, even
   with HTTP 429 or 503; gateway errors without a result code are still retried with the same key.
 - Examples `receipts-create-sale`, `receipts-refund` and `receipts-invoice`.
+- New examples in a shared layout: `token`, `otp-send` and `login-verify-id-token`. The README
+  no longer describes Mini Apps merchant payments; that API is unchanged.
 
 ## [0.4.0] — 2026-10-29
 
